@@ -1,7 +1,7 @@
 import { Injectable, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { gmail_v1, google } from 'googleapis';
-import { FlightUpdateEmail } from './flight-update-email.entity.ts';
+import { FlightPriceUpdate } from './entities/flight-price-update.entity.ts';
 import { Repository } from 'typeorm';
 import { GmailClientService } from './gmail-api/gmail-client.service.ts'; // move to same plus-addressing feature folder
 
@@ -12,8 +12,8 @@ const token = '1//03ozBv9bZgJGZCgYIARAAGAMSNgF-L9IrCSA4g3dbSO_iuV-qzD6HZENBCNHHC
 export class PlusAddressingEmailObserverService implements OnModuleInit {
   constructor(
     private readonly gmailClient: GmailClientService,
-    @InjectRepository(FlightUpdateEmail)
-    private mailRepository: Repository<FlightUpdateEmail>,
+    @InjectRepository(FlightPriceUpdate)
+    private mailRepository: Repository<FlightPriceUpdate>,
   ) {}
 
   private readonly authClient = new google.auth.OAuth2(

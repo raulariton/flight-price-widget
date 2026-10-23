@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { FlightUpdateEmail } from './flight-update-email.entity.ts';
+import { FlightPriceUpdate } from './entities/flight-price-update.entity.ts';
 import { Repository } from 'typeorm';
 import { GmailClientService } from './gmail-api/gmail-client.service.ts';
 import { gmail_v1 } from 'googleapis';
@@ -21,8 +21,8 @@ const localeConfig = {
 export class PlusAddressingEmailParsingService {
   constructor(
     private readonly gmailClient: GmailClientService,
-    @InjectRepository(FlightUpdateEmail)
-    private mailRepository: Repository<FlightUpdateEmail>,
+    @InjectRepository(FlightPriceUpdate)
+    private mailRepository: Repository<FlightPriceUpdate>,
   ) {}
 
   private baseEmail: string = process.env.BASE_EMAIL as string;
