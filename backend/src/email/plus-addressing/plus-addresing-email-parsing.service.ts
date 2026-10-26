@@ -6,7 +6,7 @@ import { GmailClientService } from './gmail-api/gmail-client.service.ts';
 import { gmail_v1 } from 'googleapis';
 import * as cheerio from 'cheerio';
 import { z } from 'zod';
-import { FlightUpdateEmail as FlightUpdateEmailSchema } from './flight-update-email.schema.ts';
+import { FlightUpdateEmail, FlightUpdateEmailSchema } from './flight-update-email.schema.ts';
 import { DateTime } from 'luxon';
 import parseCurrency from 'parsecurrency';
 
@@ -27,7 +27,14 @@ export class PlusAddressingEmailParsingService {
 
   private baseEmail: string = process.env.BASE_EMAIL as string;
 
-  async getMessageData(messageId: string) {
+  /**
+   * Fetches the complete contents 
+   * of a Google email using the given messageId and parses into
+   * a FlightUpdateEmail object.
+   * @param messageId 
+   * @returns 
+   */
+  async getMessageData(messageId: string): Promise<void | FlightUpdateEmail> {
     const {
       data: { internalDate, payload },
     } = await this.gmailClient.gmail.users.messages.get({

@@ -1,14 +1,16 @@
-import { Controller, Get, Query } from '@nestjs/common';
+import { Controller, Get, Post, Query } from '@nestjs/common';
 import { PlusAddressingEmailGenerationService } from './plus-addressing-email-generation.service.ts';
 import { PlusAddressingEmailObserverService } from './plus-addressing-email-observer.service.ts';
 import { PlusAddressingEmailParsingService } from './plus-addresing-email-parsing.service.ts';
+import { EmailSyncRequestDTO, EmailSyncResponseDTO } from './dto/email-sync.dto.ts';
+import { EmailFlightsRequestDTO, EmailFlightsResponseDTO } from './dto/email-flights.dto.ts';
+import { PlusAdressingEmailService } from './plus-addressing-email.service.ts';
 
 @Controller('email')
 export class EmailController {
   constructor(
     private readonly plusAddressingEmailGeneration: PlusAddressingEmailGenerationService,
-    private readonly plusAddressingEmailObserver: PlusAddressingEmailObserverService,
-    private readonly plusAddressingEmailParser: PlusAddressingEmailParsingService,
+    private readonly plusAddressingEmailService: PlusAdressingEmailService,
   ) {}
 
   @Get()
@@ -16,16 +18,13 @@ export class EmailController {
     return this.plusAddressingEmailGeneration.generatePlusAddressingEmail();
   }
 
-  @Get('inbox')
-  async getEmailInbox(@Query('id') id: string) {
-    const messagesToBeProcessed = await this.plusAddressingEmailObserver.checkForNewMail(id);
+  @Post('sync')
+  async syncEmails(@Query({ schema: EmailSyncRequestDTO }) query: EmailSyncRequestDTO): Promise<EmailSyncResponseDTO> {
+    return this.plusAddressingEmailService.syncWithGmail(query.plusAddressingAliasId);
+  }
 
-    if (!messagesToBeProcessed) {
-      return;
-    }
-
-    const content = await Promise.all(messagesToBeProcessed.map((message) => this.plusAddressingEmailParser.getMessageData(message.id!)))
-
-    return content;
+  @Get('flights')
+  async getFlights(@Query({ schema: EmailFlightsRequestDTO }) query: EmailFlightsRequestDTO): Promise<EmailFlightsResponseDTO> {
+    return this.plusAddressingEmailService.getFlightUpdates(query.plusAddressingAliasId);
   }
 }

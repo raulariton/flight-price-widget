@@ -4,8 +4,10 @@ import { gmail_v1, google } from 'googleapis';
 import { FlightPriceUpdate } from './entities/flight-price-update.entity.ts';
 import { Repository } from 'typeorm';
 import { GmailClientService } from './gmail-api/gmail-client.service.ts'; // move to same plus-addressing feature folder
+import { ProcessedEmail } from './entities/processed-email.entity.ts';
 
-const token = '1//03ozBv9bZgJGZCgYIARAAGAMSNgF-L9IrCSA4g3dbSO_iuV-qzD6HZENBCNHHC2d6NCot7qbyhvP4QGa4T2wGaIbkNw8GwnQJAg'; 
+const token =
+  '1//03ozBv9bZgJGZCgYIARAAGAMSNgF-L9IrCSA4g3dbSO_iuV-qzD6HZENBCNHHC2d6NCot7qbyhvP4QGa4T2wGaIbkNw8GwnQJAg';
 // TODO: store refresh token somewhere secure
 
 @Injectable()
@@ -14,6 +16,8 @@ export class PlusAddressingEmailObserverService implements OnModuleInit {
     private readonly gmailClient: GmailClientService,
     @InjectRepository(FlightPriceUpdate)
     private mailRepository: Repository<FlightPriceUpdate>,
+    @InjectRepository(ProcessedEmail)
+    private processedEmailRepository: Repository<ProcessedEmail>,
   ) {}
 
   private readonly authClient = new google.auth.OAuth2(
@@ -30,13 +34,22 @@ export class PlusAddressingEmailObserverService implements OnModuleInit {
     this.gmail = google.gmail({ version: 'v1', auth: this.authClient });
   }
 
+  /**
+   * Checks for any unprocessed flight price alert emails sent to
+   * the plus-addressed email with the given id alias
+   * @param id
+   * @returns a list of emails to be processed
+   */
   async checkForNewMail(id: string) {
-    const { data: { messages } } = await this.gmail.users.messages.list({
+    const {
+      data: { messages },
+    } = await this.gmail.users.messages.list({
       userId: `${this.baseEmail}`,
       q: `to:${this.baseEmail.split('@')[0]}+${id}@${this.baseEmail.split('@')[1]}`,
     });
 
     if (!messages) {
+      console.log('No email found!');
       return [];
     }
 
@@ -47,11 +60,15 @@ export class PlusAddressingEmailObserverService implements OnModuleInit {
         continue;
       }
 
-      const emailProcessed = await this.mailRepository.findOneBy({ id: message.id });
+      const emailProcessed = await this.processedEmailRepository.findOneBy({
+        id: message.id,
+      });
 
-      if (!emailProcessed) {
-        unprocessed.push(message);
+      if (emailProcessed) {
+        continue;
       }
+
+      unprocessed.push(message);
     }
 
     return unprocessed;

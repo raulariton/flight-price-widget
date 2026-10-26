@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const FlightUpdateEmail = z.object({
+export const FlightUpdateEmailSchema = z.object({
   originCityFullLocalized: z.string().min(1),
   originCityIataCode: z.string().min(2).max(3),
   destinationCityFullLocalized: z.string().min(1),
@@ -23,3 +23,5 @@ export const FlightUpdateEmail = z.object({
 
   priceLastUpdatedDateTime: z.iso.datetime(),
 });
+
+export type FlightUpdateEmail = z.infer<typeof FlightUpdateEmailSchema>;
