@@ -12,11 +12,26 @@ import {
   [
     'originCityIataCode',
     'destinationCityIataCode',
+    'departureTime',
+    'arrivalTime',
     'departureDate',
     'returnDate',
     'passengers',
+    'flightOperator',
   ],
-  { unique: true },
+  { unique: true, where: '"returnDate" IS NOT NULL' },
+)
+@Index(
+  [
+    'originCityIataCode',
+    'destinationCityIataCode',
+    'departureTime',
+    'arrivalTime',
+    'departureDate',
+    'passengers',
+    'flightOperator',
+  ],
+  { unique: true, where: '"returnDate" IS NULL' },
 )
 export class TrackedFlight {
   @PrimaryGeneratedColumn('uuid')
@@ -28,11 +43,17 @@ export class TrackedFlight {
   @Column()
   destinationCityIataCode: string;
 
+  @Column({ type: 'time' })
+  departureTime: string;
+
+  @Column({ type: 'time' })
+  arrivalTime: string;
+
   @Column({ type: 'date' })
   departureDate: string;
 
   @Column({ type: 'date', nullable: true })
-  returnDate: string;
+  returnDate: string | null;
 
   @Column()
   flightOperator: string;

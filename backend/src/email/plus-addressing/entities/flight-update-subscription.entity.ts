@@ -2,6 +2,9 @@ import { CreateDateColumn, Entity, Index, JoinColumn, ManyToOne, PrimaryGenerate
 import { Subscriber } from "./subscriber.entity.ts";
 import { TrackedFlight } from "./tracked-flight.entity.ts";
 
+/**
+ * Links a Subscriber entity to a TrackedFlight entity (many to one).
+ */
 @Entity()
 export class FlightUpdateSubscription {
     @PrimaryGeneratedColumn('uuid')
