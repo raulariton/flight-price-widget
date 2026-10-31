@@ -1,40 +1,41 @@
 /// Data model representing a single trackable flight.
 class Flight {
-  final String id;
-  final String origin;
-  final String destination;
-  final DateTime departureDate;
-  final double priceUSD;
-  final String airline;
+  final String originCityIataCode;
+  final String destinationCityIataCode;
+  final String departureTime;
+  final String arrivalTime;
+  final String departureDate;
+  final String? returnDate;
+  final String currencyCode;
+  final double price;
+  final String flightOperator;
+  final String flightOperatorLogoImageUrl;
+  final String priceLastUpdatedDateTime;
 
   const Flight({
-    required this.id,
-    required this.origin,
-    required this.destination,
+    required this.originCityIataCode,
+    required this.destinationCityIataCode,
+    required this.departureTime,
+    required this.arrivalTime,
     required this.departureDate,
-    required this.priceUSD,
-    required this.airline,
+    this.returnDate,
+    required this.currencyCode,
+    required this.price,
+    required this.flightOperator,
+    required this.flightOperatorLogoImageUrl,
+    required this.priceLastUpdatedDateTime,
   });
 
-  /// Human-readable route string, e.g. "SFO → NYC"
-  String get route => '$origin → $destination';
-
-  /// Serialise to a plain map for storage in SharedPreferences.
-  Map<String, dynamic> toMap() => {
-        'id': id,
-        'origin': origin,
-        'destination': destination,
-        'departureDate': departureDate.toIso8601String(),
-        'priceUSD': priceUSD,
-        'airline': airline,
-      };
-
-  factory Flight.fromMap(Map<String, dynamic> map) => Flight(
-        id: map['id'] as String,
-        origin: map['origin'] as String,
-        destination: map['destination'] as String,
-        departureDate: DateTime.parse(map['departureDate'] as String),
-        priceUSD: (map['priceUSD'] as num).toDouble(),
-        airline: map['airline'] as String,
-      );
+  Flight.fromJson(Map<String, dynamic> json)
+    : originCityIataCode = json['originCityIataCode'] as String,
+      destinationCityIataCode = json['destinationCityIataCode'] as String,
+      departureTime = json['departureTime'] as String,
+      arrivalTime = json['arrivalTime'] as String,
+      departureDate = json['departureDate'] as String,
+      returnDate = json['returnDate'] as String?,
+      currencyCode = json['currencyCode'] as String,
+      price = (json['price'] as num).toDouble(),
+      flightOperator = json['flightOperator'] as String,
+      flightOperatorLogoImageUrl = json['flightOperatorLogoImageUrl'] as String,
+      priceLastUpdatedDateTime = json['priceLastUpdatedDateTime'] as String;
 }

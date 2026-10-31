@@ -15,9 +15,12 @@ class WidgetPreviewCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final provider = context.watch<FlightProvider>();
     final colorScheme = Theme.of(context).colorScheme;
-    final priceText = provider.currency.format(flight.priceUSD);
-    final dateText =
-        DateFormat('MMM d, yyyy').format(flight.departureDate);
+    final priceText = provider.formatPrice(flight);
+    final dateText = DateFormat(
+      'MMM d, yyyy',
+    ).format(DateTime.parse(flight.departureDate));
+    final route =
+        '${flight.originCityIataCode} → ${flight.destinationCityIataCode}';
 
     return Container(
       margin: const EdgeInsets.fromLTRB(16, 16, 16, 0),
@@ -45,7 +48,7 @@ class WidgetPreviewCard extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           Text(
-            flight.route,
+            route,
             style: Theme.of(context).textTheme.titleLarge?.copyWith(
                   color: colorScheme.onPrimary,
                   fontWeight: FontWeight.bold,

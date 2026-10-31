@@ -10,20 +10,27 @@ class FlightListItem extends StatelessWidget {
     required this.flight,
     required this.isSelected,
     required this.currency,
+    required this.price,
     required this.onTap,
   });
 
   final Flight flight;
   final bool isSelected;
   final Currency currency;
+
+  /// Price already converted to [currency] and formatted.
+  final String price;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
-    final dateStr =
-        DateFormat('EEE, MMM d yyyy').format(flight.departureDate);
+    final dateStr = DateFormat(
+      'EEE, MMM d yyyy',
+    ).format(DateTime.parse(flight.departureDate));
+    final route =
+        '${flight.originCityIataCode} → ${flight.destinationCityIataCode}';
 
     return ListTile(
       selected: isSelected,
@@ -35,7 +42,7 @@ class FlightListItem extends StatelessWidget {
             ? colorScheme.primary
             : colorScheme.surfaceContainerHighest,
         child: Text(
-          flight.origin,
+          flight.originCityIataCode,
           style: textTheme.labelSmall?.copyWith(
             color: isSelected
                 ? colorScheme.onPrimary
@@ -46,13 +53,13 @@ class FlightListItem extends StatelessWidget {
         ),
       ),
       title: Text(
-        flight.route,
+        route,
         style: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
       ),
       subtitle: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(flight.airline, style: textTheme.bodySmall),
+          Text(flight.flightOperator, style: textTheme.bodySmall),
           Text(dateStr,
               style: textTheme.bodySmall
                   ?.copyWith(color: colorScheme.onSurfaceVariant)),
@@ -63,7 +70,7 @@ class FlightListItem extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
           Text(
-            currency.format(flight.priceUSD),
+            price,
             style: textTheme.titleMedium?.copyWith(
               fontWeight: FontWeight.bold,
               color: colorScheme.primary,

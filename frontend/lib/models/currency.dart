@@ -1,30 +1,28 @@
-/// Supported currencies and their fixed mock conversion rates from USD.
-enum Currency {
-  usd(code: 'USD', symbol: r'$', rateFromUSD: 1.0),
-  eur(code: 'EUR', symbol: '€', rateFromUSD: 0.92),
-  gbp(code: 'GBP', symbol: '£', rateFromUSD: 0.79),
-  cad(code: 'CAD', symbol: 'C\$', rateFromUSD: 1.37);
+import 'package:intl/intl.dart';
 
-  const Currency({
-    required this.code,
-    required this.symbol,
-    required this.rateFromUSD,
-  });
+/// Display currencies the user can choose from in settings.
+enum Currency {
+  ron('RON', 'lei'),
+  eur('EUR', '€');
+
+  const Currency(this.code, this.symbol);
 
   final String code;
   final String symbol;
 
-  /// Fixed conversion rate relative to 1 USD (mock data for prototype).
-  final double rateFromUSD;
+  static Currency fromCode(String code) => Currency.values
+      .firstWhere((c) => c.code == code, orElse: () => Currency.ron);
+}
 
-  /// Convert a USD price to this currency.
-  double convert(double usdPrice) => usdPrice * rateFromUSD;
+final _amountFormat = NumberFormat('#,##0.00', 'ro');
 
-  /// Format a converted price with symbol and two decimal places.
-  String format(double usdPrice) =>
-      '$symbol${convert(usdPrice).toStringAsFixed(2)}';
-
-  static Currency fromCode(String code) =>
-      Currency.values.firstWhere((c) => c.code == code,
-          orElse: () => Currency.usd);
+/// Formats [amount] in the ISO currency [code] Romanian-style,
+/// e.g. `1.596,00 lei` or `119,92 €`.
+String formatMoney(num amount, String code) {
+  final symbol = Currency.values
+          .where((c) => c.code == code)
+          .map((c) => c.symbol)
+          .firstOrNull ??
+      code;
+  return '${_amountFormat.format(amount)} $symbol';
 }

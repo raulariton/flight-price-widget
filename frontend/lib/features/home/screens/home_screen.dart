@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_flight_widget/features/source_adding/screens/add_email_source.dart';
-import 'package:flutter_flight_widget/providers/source_email_provider.dart';
 import 'package:provider/provider.dart';
 
 import '../../../providers/flight_provider.dart';
 import '../../settings/settings_screen.dart';
+import '../widgets/flight_list_item.dart';
+import '../widgets/widget_preview_card.dart';
 
 /// Main screen: list of trackable flights with selection and widget controls.
 class HomeScreen extends StatelessWidget {
@@ -35,71 +36,66 @@ class HomeScreen extends StatelessWidget {
           ),
         ],
       ),
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Center(
-            child: Column(
+      body: provider.flights.isEmpty
+          ? const _EmptyState()
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Column(
-                  children: [
-                    Text('No flights tracked yet'),
-                    Text(
-                      'Add your first source to start receiving real-time price drops and widgets',
-                    ),
-                  ],
-                ),
-                FilledButton(
-                  onPressed: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => ChangeNotifierProvider(
-                        create: (_) => SourceEmailProvider(),
-                        child: const AddEmailSourceScreen(),
-                      ),
-                    ),
+                if (provider.selectedFlight != null)
+                  WidgetPreviewCard(flight: provider.selectedFlight!),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                  child: Text(
+                    'SELECT A FLIGHT TO TRACK',
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          letterSpacing: 1.2,
+                          color: Theme.of(context).colorScheme.primary,
+                        ),
                   ),
-                  child: const Text('Add your first source'),
+                ),
+                Expanded(
+                  child: ListView.separated(
+                    itemCount: provider.flights.length,
+                    separatorBuilder: (_, _) =>
+                        const Divider(height: 1, indent: 16, endIndent: 16),
+                    itemBuilder: (context, i) {
+                      final flight = provider.flights[i];
+                      return FlightListItem(
+                        flight: flight,
+                        isSelected: identical(provider.selectedFlight, flight),
+                        currency: provider.currency,
+                        price: provider.formatPrice(flight),
+                        onTap: () => provider.selectFlight(flight),
+                      );
+                    },
+                  ),
                 ),
               ],
             ),
+    );
+  }
+}
+
+class _EmptyState extends StatelessWidget {
+  const _EmptyState();
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Text('No flights tracked yet'),
+          const Text(
+            'Add your first source to start receiving real-time price drops and widgets',
           ),
-          // // Construct widget preview card with selected flight
-          // if (provider.selectedFlight != null)
-          //   WidgetPreviewCard(flight: provider.selectedFlight!),
-
-          // // Section Header
-          // Padding(
-          //   padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-          //   child: Text(
-          //     'SELECT A FLIGHT TO TRACK',
-          //     style: Theme.of(context).textTheme.labelSmall?.copyWith(
-          //           letterSpacing: 1.2,
-          //           color: Theme.of(context).colorScheme.primary,
-          //         ),
-          //   ),
-          // ),
-
-          // // Flight list: Expanded gives all
-          // // available vertical space in column to the list
-          // Expanded(
-          //   child: ListView.separated(
-          //     itemCount: provider.flights.length,
-          //     separatorBuilder: (_, _) =>
-          //         const Divider(height: 1, indent: 16, endIndent: 16),
-          //     itemBuilder: (context, i) {
-          //       final flight = provider.flights[i];
-          //       final isSelected =
-          //           provider.selectedFlight?.id == flight.id;
-          //       return FlightListItem(
-          //         flight: flight,
-          //         isSelected: isSelected,
-          //         currency: provider.currency,
-          //         onTap: () => provider.selectFlight(flight),
-          //       );
-          //     },
-          //   ),
-          // ),
+          FilledButton(
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const AddEmailSourceScreen()),
+            ),
+            child: const Text('Add your first source'),
+          ),
         ],
       ),
     );

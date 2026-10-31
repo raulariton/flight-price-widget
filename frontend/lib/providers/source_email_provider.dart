@@ -32,6 +32,17 @@ class SourceEmailProvider extends ChangeNotifier {
   bool get loading => _loading;
   bool get error => _error;
 
+  String? get plusAddressingAliasId {
+    final email = _emailAddress;
+    if (email == null) return null;
+
+    final local = email.split('@').first;
+    final plusIndex = local.indexOf('+');
+    if (plusIndex == -1) return null;
+
+    return local.substring(plusIndex + 1);
+  }
+
   Future<void> _init() async {
     final sharedPrefs = await SharedPreferences.getInstance();
     _emailAddress = sharedPrefs.getString(_kForwardingEmail);

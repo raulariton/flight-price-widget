@@ -50,8 +50,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   .map(
                     (c) => RadioListTile<Currency>(
                       value: c,
-                      title: Text('${c.code}  ${c.symbol}'),
-                      subtitle: Text('Rate: ${c.rateFromUSD} × USD'),
+                      title: Text(c.code),
+                      subtitle: Text(
+                        provider.rateDescription(
+                              Currency.values.firstWhere((o) => o != c),
+                              c,
+                            ) ??
+                            'Rate unavailable',
+                      ),
                     ),
                   )
                   .toList(),
@@ -120,7 +126,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const ListTile(
             leading: Icon(Icons.currency_exchange),
             title: Text('Exchange rates'),
-            subtitle: Text('Fixed mock rates — not live data'),
+            subtitle: Text('Live rates, refreshed every 12 hours'),
           ),
         ],
       ),
