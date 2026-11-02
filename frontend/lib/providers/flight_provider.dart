@@ -16,7 +16,9 @@ const _kSelectedCurrency = 'selected_currency';
 const _kAppGroupId = 'group.com.example.flutterFlightWidget';
 
 // home_widget keys written to the shared container
-const _kwRoute = 'widget_route';
+const _kwOrigin = 'widget_origin';
+const _kwDestination = 'widget_destination';
+const _kwCarrier = 'widget_carrier';
 const _kwPrice = 'widget_price';
 const _kwDate = 'widget_date';
 const _kwUpdated = 'widget_updated';
@@ -34,11 +36,13 @@ class FlightProvider extends ChangeNotifier {
   /// For widgetbook and for unit tests
   @visibleForTesting
   FlightProvider.preview({
+    List<Flight> flights = const [],
     Flight? selected,
     Currency currency = Currency.ron,
     bool loading = false,
   }) : _api = null,
        _rates = null {
+    _flights = flights;
     _selectedFlight = selected;
     _currency = currency;
     _loading = loading;
@@ -226,17 +230,17 @@ class FlightProvider extends ChangeNotifier {
     final flight = _selectedFlight;
     if (flight == null) return;
 
-    final route =
-        '${flight.originCityIataCode} → ${flight.destinationCityIataCode}';
     final priceFormatted = formatPrice(flight);
     final dateFormatted = DateFormat(
-      'MMM d, yyyy',
+      'EEE, MMM d, yyyy',
     ).format(DateTime.parse(flight.departureDate));
-    final updatedFormatted = DateFormat('h:mm a').format(DateTime.now());
+    final updatedFormatted = DateFormat('HH:mm').format(DateTime.now());
 
     // Write each data field to the shared container.
     await Future.wait([
-      HomeWidget.saveWidgetData(_kwRoute, route),
+      HomeWidget.saveWidgetData(_kwOrigin, flight.originCityIataCode),
+      HomeWidget.saveWidgetData(_kwDestination, flight.destinationCityIataCode),
+      HomeWidget.saveWidgetData(_kwCarrier, flight.flightOperator),
       HomeWidget.saveWidgetData(_kwPrice, priceFormatted),
       HomeWidget.saveWidgetData(_kwDate, dateFormatted),
       HomeWidget.saveWidgetData(_kwUpdated, updatedFormatted),

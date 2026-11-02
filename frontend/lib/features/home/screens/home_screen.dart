@@ -3,6 +3,8 @@ import 'package:flutter_flight_widget/features/source_adding/screens/add_email_s
 import 'package:provider/provider.dart';
 
 import '../../../providers/flight_provider.dart';
+import '../../../theme/app_theme.dart';
+import '../../../widgets/section_label.dart';
 import '../../settings/settings_screen.dart';
 import '../widgets/flight_list_item.dart';
 import '../widgets/widget_preview_card.dart';
@@ -16,16 +18,15 @@ class HomeScreen extends StatelessWidget {
     // TODO: Simplify context providing
     final provider = context.watch<FlightProvider>();
 
-    if (provider.loading) {
-      // If provider is still loading flights, return screen (scaffold)
-      // with spinner
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
-    }
-
     return Scaffold(
       appBar: AppBar(
         title: const Text('Flight Tracker'),
         actions: [
+          IconButton(
+            tooltip: 'Add source',
+            icon: const Icon(Icons.add),
+            onPressed: () => _openAddSource(context),
+          ),
           IconButton(
             tooltip: 'Settings',
             icon: const Icon(Icons.settings_outlined),
@@ -34,46 +35,47 @@ class HomeScreen extends StatelessWidget {
               MaterialPageRoute(builder: (_) => const SettingsScreen()),
             ),
           ),
+          const SizedBox(width: AppSpacing.xs),
         ],
       ),
-      body: provider.flights.isEmpty
+      // Keep the app bar visible while flights load, so the screen
+      // doesn't jump-cut once they arrive.
+      body: provider.loading
+          ? const Center(child: CircularProgressIndicator())
+          : provider.flights.isEmpty
           ? const _EmptyState()
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+          : ListView(
+              padding: const EdgeInsets.only(bottom: AppSpacing.xxl),
               children: [
                 if (provider.selectedFlight != null)
                   WidgetPreviewCard(flight: provider.selectedFlight!),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-                  child: Text(
-                    'SELECT A FLIGHT TO TRACK',
-                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                          letterSpacing: 1.2,
-                          color: Theme.of(context).colorScheme.primary,
-                        ),
+                SectionLabel(
+                  'Watchlist',
+                  trailing: Text(
+                    '${provider.flights.length} '
+                    '${provider.flights.length == 1 ? 'FLIGHT' : 'FLIGHTS'}',
+                    style: AppTextStyles.badge(color: AppColors.textMuted),
                   ),
                 ),
-                Expanded(
-                  child: ListView.separated(
-                    itemCount: provider.flights.length,
-                    separatorBuilder: (_, _) =>
-                        const Divider(height: 1, indent: 16, endIndent: 16),
-                    itemBuilder: (context, i) {
-                      final flight = provider.flights[i];
-                      return FlightListItem(
-                        flight: flight,
-                        isSelected: identical(provider.selectedFlight, flight),
-                        currency: provider.currency,
-                        price: provider.formatPrice(flight),
-                        onTap: () => provider.selectFlight(flight),
-                      );
-                    },
+                for (final flight in provider.flights)
+                  FlightListItem(
+                    flight: flight,
+                    isSelected: identical(provider.selectedFlight, flight),
+                    currency: provider.currency,
+                    price: provider.formatPrice(flight),
+                    onTap: () => provider.selectFlight(flight),
                   ),
-                ),
               ],
             ),
     );
   }
+}
+
+void _openAddSource(BuildContext context) {
+  Navigator.push(
+    context,
+    MaterialPageRoute(builder: (_) => const AddEmailSourceScreen()),
+  );
 }
 
 class _EmptyState extends StatelessWidget {
@@ -81,25 +83,75 @@ class _EmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+
     return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Text('No flights tracked yet'),
-          const Text(
-            'Add your first source to start receiving real-time price drops and widgets',
-          ),
-          FilledButton(
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const AddEmailSourceScreen()),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.xl,
+          vertical: AppSpacing.lg,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // Concentric radar rings around a plane.
+            Container(
+              width: 112,
+              height: 112,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(color: AppColors.border),
+              ),
+              alignment: Alignment.center,
+              child: Container(
+                width: 72,
+                height: 72,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: AppColors.surface1,
+                  border: Border.all(
+                    color: AppColors.cyan.withValues(alpha: 0.5),
+                    width: 2,
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: AppColors.cyan.withValues(alpha: 0.18),
+                      blurRadius: 20,
+                    ),
+                  ],
+                ),
+                child: const Icon(
+                  Icons.flight_takeoff,
+                  size: 32,
+                  color: AppColors.cyan,
+                ),
+              ),
             ),
-            child: const Text('Add your first source'),
-          ),
-        ],
+            const SizedBox(height: AppSpacing.xl),
+            Text(
+              'No flights tracked yet',
+              style: textTheme.headlineSmall,
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            Text(
+              'Forward your Google Flights price alerts to the app and '
+              'your flights will show up here, ready for the home screen '
+              'widget.',
+              style: textTheme.bodyMedium?.copyWith(
+                color: AppColors.textSecondary,
+              ),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: AppSpacing.xl),
+            FilledButton.icon(
+              onPressed: () => _openAddSource(context),
+              icon: const Icon(Icons.add),
+              label: const Text('Add source'),
+            ),
+          ],
+        ),
       ),
     );
   }
 }
-
-// ── Flight list tile ──────────────────────────────────────────────────────────
