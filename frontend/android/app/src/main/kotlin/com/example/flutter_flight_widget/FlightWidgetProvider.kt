@@ -3,6 +3,7 @@ package com.example.flutter_flight_widget
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.Context
+import android.view.View
 import android.widget.RemoteViews
 import android.content.Intent
 import android.app.PendingIntent
@@ -34,19 +35,38 @@ class FlightWidgetProvider : AppWidgetProvider() {
         // backed by the same file that the Flutter plugin writes to.
         val widgetData = HomeWidgetPlugin.getData(context)
 
-        val route   = widgetData.getString("widget_route",   "No flight selected") ?: "No flight selected"
-        val price   = widgetData.getString("widget_price",   "---")                 ?: "---"
-        val date    = widgetData.getString("widget_date",    "---")                 ?: "---"
-        val updated = widgetData.getString("widget_updated", "")                    ?: ""
+        val origin      = widgetData.getString("widget_origin",      "") ?: ""
+        val destination = widgetData.getString("widget_destination", "") ?: ""
+        val carrier     = widgetData.getString("widget_carrier",     "") ?: ""
+        val price       = widgetData.getString("widget_price",    "---") ?: "---"
+        val date        = widgetData.getString("widget_date",        "") ?: ""
+        val updated     = widgetData.getString("widget_updated",     "") ?: ""
+        val hasFlight   = origin.isNotEmpty() && destination.isNotEmpty()
 
-        // Build the RemoteViews from our layout XML and populate each TextView.
+        // Build the RemoteViews from our layout XML and populate each view.
         val views = RemoteViews(context.packageName, R.layout.flight_widget_layout)
-        views.setTextViewText(R.id.widget_route,   route)
-        views.setTextViewText(R.id.widget_price,   price)
-        views.setTextViewText(R.id.widget_date,    date)
+        if (hasFlight) {
+            views.setTextViewText(R.id.widget_origin,      origin)
+            views.setTextViewText(R.id.widget_destination, destination)
+            views.setTextViewText(
+                R.id.widget_subtitle,
+                listOf(carrier, date).filter { it.isNotEmpty() }.joinToString(" · ")
+            )
+            views.setTextViewText(R.id.widget_price, price)
+        } else {
+            views.setTextViewText(R.id.widget_origin,   "No flight selected")
+            views.setTextViewText(R.id.widget_subtitle, "Open the app to pick a flight")
+            views.setTextViewText(R.id.widget_price,    "---")
+        }
         views.setTextViewText(R.id.widget_updated, if (updated.isNotEmpty()) "Updated $updated" else "")
 
-        // Tapping the widget launches the main Flutter activity.
+        // The arrow, destination and LIVE pill only make sense with a flight.
+        val flightOnly = if (hasFlight) View.VISIBLE else View.GONE
+        views.setViewVisibility(R.id.widget_arrow,       flightOnly)
+        views.setViewVisibility(R.id.widget_destination, flightOnly)
+        views.setViewVisibility(R.id.widget_live,        flightOnly)
+
+        // Tapping anywhere on the widget launches the main Flutter activity.
         val launchIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
@@ -54,8 +74,7 @@ class FlightWidgetProvider : AppWidgetProvider() {
             context, 0, launchIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        views.setOnClickPendingIntent(R.id.widget_route, pendingIntent)
-        views.setOnClickPendingIntent(R.id.widget_price, pendingIntent)
+        views.setOnClickPendingIntent(android.R.id.background, pendingIntent)
 
         // Push the updated views to every widget instance on the home screen.
         appWidgetIds.forEach { id ->

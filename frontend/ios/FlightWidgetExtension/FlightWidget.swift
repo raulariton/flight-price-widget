@@ -7,19 +7,43 @@ import SwiftUI
 /// Keys must match the constants in lib/providers/flight_provider.dart.
 struct FlightEntry: TimelineEntry {
     let date: Date
-    let route: String
+    let origin: String
+    let destination: String
+    let carrier: String
     let price: String
     let departureDate: String
     let updatedAt: String
+
+    var hasFlight: Bool { !origin.isEmpty && !destination.isEmpty }
 }
 
 // MARK: - UserDefaults key constants (must match Flutter side)
 
-private let kAppGroup   = "group.com.example.flutterFlightWidget"
-private let kRoute      = "widget_route"
-private let kPrice      = "widget_price"
-private let kDate       = "widget_date"
-private let kUpdated    = "widget_updated"
+private let kAppGroup     = "group.com.example.flutterFlightWidget"
+private let kOrigin       = "widget_origin"
+private let kDestination  = "widget_destination"
+private let kCarrier      = "widget_carrier"
+private let kPrice        = "widget_price"
+private let kDate         = "widget_date"
+private let kUpdated      = "widget_updated"
+
+// MARK: - Design tokens (mirror lib/theme/app_theme.dart / DESIGN.md)
+
+private extension Color {
+    init(hex: UInt32) {
+        self.init(
+            red:   Double((hex >> 16) & 0xFF) / 255,
+            green: Double((hex >> 8) & 0xFF) / 255,
+            blue:  Double(hex & 0xFF) / 255
+        )
+    }
+
+    static let surface       = Color(hex: 0x1D283F) // Level 2 surface
+    static let textPrimary   = Color(hex: 0xF0F4FC)
+    static let textSecondary = Color(hex: 0x8FA0BC)
+    static let textMuted     = Color(hex: 0x536585)
+    static let aeroCyan      = Color(hex: 0x00E5FF)
+}
 
 // MARK: - Timeline provider
 
@@ -28,18 +52,13 @@ private let kUpdated    = "widget_updated"
 struct FlightProvider: TimelineProvider {
     /// Placeholder shown while the widget gallery renders a preview.
     func placeholder(in context: Context) -> FlightEntry {
-        FlightEntry(
-            date: Date(),
-            route: "SFO → JFK",
-            price: "$289.00",
-            departureDate: "Sep 15, 2025",
-            updatedAt: "12:00 PM"
-        )
+        .sample
     }
 
     /// Snapshot used in the widget picker.
     func getSnapshot(in context: Context, completion: @escaping (FlightEntry) -> Void) {
-        completion(readEntry())
+        let entry = readEntry()
+        completion(context.isPreview && !entry.hasFlight ? .sample : entry)
     }
 
     /// Returns one entry and tells WidgetKit not to schedule automatic refreshes.
@@ -58,62 +77,133 @@ struct FlightProvider: TimelineProvider {
         let defaults = UserDefaults(suiteName: kAppGroup)
         return FlightEntry(
             date:          Date(),
-            route:         defaults?.string(forKey: kRoute)    ?? "No flight selected",
-            price:         defaults?.string(forKey: kPrice)    ?? "---",
-            departureDate: defaults?.string(forKey: kDate)     ?? "---",
-            updatedAt:     defaults?.string(forKey: kUpdated)  ?? ""
+            origin:        defaults?.string(forKey: kOrigin)       ?? "",
+            destination:   defaults?.string(forKey: kDestination)  ?? "",
+            carrier:       defaults?.string(forKey: kCarrier)      ?? "",
+            price:         defaults?.string(forKey: kPrice)        ?? "---",
+            departureDate: defaults?.string(forKey: kDate)         ?? "",
+            updatedAt:     defaults?.string(forKey: kUpdated)      ?? ""
         )
     }
+}
+
+extension FlightEntry {
+    static let sample = FlightEntry(
+        date: .now,
+        origin: "OTP",
+        destination: "LHR",
+        carrier: "Wizz Air",
+        price: "1.596,00 lei",
+        departureDate: "Fri, Dec 18, 2026",
+        updatedAt: "14:25"
+    )
 }
 
 // MARK: - Widget view
 
 struct FlightWidgetEntryView: View {
+    @Environment(\.widgetFamily) private var family
     var entry: FlightEntry
 
     var body: some View {
-        ZStack {
-            // Background — deep blue to match the Android widget and app theme
-            Color(red: 0.082, green: 0.396, blue: 0.753)
+        VStack(alignment: .leading, spacing: 4) {
+            header
 
-            VStack(alignment: .leading, spacing: 4) {
-                // Header label
-                Label("Flight Tracker", systemImage: "airplane")
-                    .font(.system(size: 9, weight: .medium))
-                    .foregroundColor(.white.opacity(0.7))
-                    .labelStyle(.titleAndIcon)
+            Text(subtitle)
+                .font(.system(size: family == .systemSmall ? 11 : 12))
+                .foregroundColor(.textSecondary)
+                .lineLimit(1)
 
-                Spacer().frame(height: 4)
+            Spacer(minLength: 8)
 
-                // Route
-                Text(entry.route)
-                    .font(.system(size: 17, weight: .bold))
-                    .foregroundColor(.white)
-                    .lineLimit(1)
+            // Price hero — tabular figures so updates don't shift the layout
+            Text(entry.price)
+                .font(.system(size: family == .systemSmall ? 24 : 32, weight: .bold, design: .rounded))
+                .monospacedDigit()
+                .tracking(-0.5)
+                .foregroundColor(.textPrimary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
 
-                // Departure date
-                Text(entry.departureDate)
-                    .font(.system(size: 11))
-                    .foregroundColor(.white.opacity(0.8))
+            if !entry.updatedAt.isEmpty {
+                Text("Updated \(entry.updatedAt)")
+                    .font(.system(size: 10, weight: .medium, design: .monospaced))
+                    .foregroundColor(.textMuted)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
 
-                Spacer()
-
-                // Price — large and prominent
-                Text(entry.price)
-                    .font(.system(size: 28, weight: .bold))
-                    .foregroundColor(.white)
-                    .minimumScaleFactor(0.6)
-
-                // Last updated
-                if !entry.updatedAt.isEmpty {
-                    Text("Updated \(entry.updatedAt)")
-                        .font(.system(size: 8))
-                        .foregroundColor(.white.opacity(0.5))
+    @ViewBuilder
+    private var header: some View {
+        if entry.hasFlight {
+            HStack(alignment: .center, spacing: 8) {
+                routeCodes
+                    .layoutPriority(1)
+                Spacer(minLength: 0)
+                if family != .systemSmall {
+                    LiveBadge()
                 }
             }
-            .padding(14)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        } else {
+            Text("No flight selected")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundColor(.textPrimary)
         }
+    }
+
+    /// `OTP → LHR` in a monospaced face with a dimmed arrow.
+    private var routeCodes: some View {
+        let size: CGFloat = family == .systemSmall ? 16 : 18
+        return (
+            Text(entry.origin).foregroundColor(.textPrimary)
+            + Text(" → ").foregroundColor(.textMuted)
+            + Text(entry.destination).foregroundColor(.textPrimary)
+        )
+        .font(.system(size: size, weight: .bold, design: .monospaced))
+        .tracking(size * 0.06)
+        .lineLimit(1)
+        .minimumScaleFactor(0.8)
+        .accessibilityLabel("\(entry.origin) to \(entry.destination)")
+    }
+
+    private var subtitle: String {
+        guard entry.hasFlight else { return "Open the app to pick a flight" }
+        return [entry.carrier, entry.departureDate]
+            .filter { !$0.isEmpty }
+            .joined(separator: " · ")
+    }
+}
+
+/// "LIVE" pill with a cyan beacon dot, signalling active tracking.
+private struct LiveBadge: View {
+    var body: some View {
+        HStack(spacing: 5) {
+            Circle()
+                .fill(Color.aeroCyan)
+                .frame(width: 6, height: 6)
+                .shadow(color: .aeroCyan.opacity(0.6), radius: 3)
+            Text("LIVE")
+                .font(.system(size: 10, weight: .bold, design: .monospaced))
+                .tracking(0.8)
+                .foregroundColor(.aeroCyan)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .background(Capsule().fill(Color.aeroCyan.opacity(0.12)))
+        .overlay(Capsule().stroke(Color.aeroCyan.opacity(0.5), lineWidth: 1))
+    }
+}
+
+/// Level 2 surface with a 1pt cyan "console edge" along the top.
+private struct WidgetBackground: View {
+    var body: some View {
+        Color.surface
+            .overlay(alignment: .top) {
+                Rectangle()
+                    .fill(Color.aeroCyan.opacity(0.25))
+                    .frame(height: 1)
+            }
     }
 }
 
@@ -133,7 +223,7 @@ struct FlightWidget: Widget {
                 FlightWidgetEntryView(entry: entry)
             }
             .containerBackground(for: .widget) {
-                Color(red: 0.082, green: 0.396, blue: 0.753)
+                WidgetBackground()
             }
         }
         .configurationDisplayName("Flight Price")
@@ -144,14 +234,18 @@ struct FlightWidget: Widget {
 
 // MARK: - Preview
 
+#Preview(as: .systemSmall) {
+    FlightWidget()
+} timeline: {
+    FlightEntry.sample
+}
+
 #Preview(as: .systemMedium) {
     FlightWidget()
 } timeline: {
+    FlightEntry.sample
     FlightEntry(
-        date: .now,
-        route: "SFO → JFK",
-        price: "$289.00",
-        departureDate: "Sep 15, 2025",
-        updatedAt: "2:30 PM"
+        date: .now, origin: "", destination: "", carrier: "",
+        price: "---", departureDate: "", updatedAt: ""
     )
 }
