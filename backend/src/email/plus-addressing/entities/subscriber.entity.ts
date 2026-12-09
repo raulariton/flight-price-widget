@@ -5,6 +5,6 @@ export class Subscriber {
   @PrimaryColumn()
   id: string;
 
-  @CreateDateColumn({ type: 'datetime' })
+  @CreateDateColumn()
   createdAt: Date;
 }

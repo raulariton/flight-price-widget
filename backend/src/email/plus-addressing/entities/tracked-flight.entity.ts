@@ -64,6 +64,6 @@ export class TrackedFlight {
   @Column()
   passengers: number;
 
-  @CreateDateColumn({ type: 'datetime' })
+  @CreateDateColumn()
   createdAt: Date;
 }

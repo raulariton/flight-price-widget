@@ -10,6 +10,6 @@ export class GoogleCredential {
   @Column('text')
   encryptedRefreshToken: string;
 
-  @UpdateDateColumn({ type: 'datetime' })
+  @UpdateDateColumn()
   updatedAt: Date;
 }

@@ -27,9 +27,9 @@ export class FlightPriceUpdate {
   @Column({ nullable: true })
   oldPrice: number;
 
-  @Column({ type: 'datetime' })
+  @Column()
   priceLastUpdatedAt: Date;
 
-  @CreateDateColumn({ type: 'datetime' })
+  @CreateDateColumn()
   processedAt: Date;
 }
