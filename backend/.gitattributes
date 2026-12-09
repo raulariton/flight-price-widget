@@ -1,0 +1,3 @@
+package.json merge=package-conflicts-resolver
+package-lock.json merge=package-conflicts-resolver
+npm-shrinkwrap.json merge=package-conflicts-resolver
