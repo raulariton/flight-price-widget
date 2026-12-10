@@ -6,7 +6,10 @@ import { GmailClientService } from './gmail-api/gmail-client.service.ts';
 import { gmail_v1 } from 'googleapis';
 import * as cheerio from 'cheerio';
 import { z } from 'zod';
-import { FlightUpdateEmail, FlightUpdateEmailSchema } from './flight-update-email.schema.ts';
+import {
+  FlightUpdateEmail,
+  FlightUpdateEmailSchema,
+} from './flight-update-email.schema.ts';
 import { DateTime } from 'luxon';
 import parseCurrency from 'parsecurrency';
 
@@ -16,6 +19,37 @@ const localeConfig = {
   at: 'at',
   pricesUpdated: 'Prices updated',
 };
+
+function decodeQuotedPrintable(input: Buffer): Buffer {
+  const output: number[] = [];
+
+  for (let index = 0; index < input.length; index += 1) {
+    const byte = input[index];
+    if (byte !== 0x3d) {
+      output.push(byte);
+      continue;
+    }
+
+    if (input[index + 1] === 0x0d && input[index + 2] === 0x0a) {
+      index += 2;
+      continue;
+    }
+    if (input[index + 1] === 0x0a) {
+      index += 1;
+      continue;
+    }
+
+    const hex = input.subarray(index + 1, index + 3).toString('ascii');
+    if (!/^[\da-f]{2}$/i.test(hex)) {
+      throw new Error('Invalid quoted-printable email body.');
+    }
+
+    output.push(Number.parseInt(hex, 16));
+    index += 2;
+  }
+
+  return Buffer.from(output);
+}
 
 @Injectable()
 export class PlusAddressingEmailParsingService {
@@ -28,11 +62,11 @@ export class PlusAddressingEmailParsingService {
   private baseEmail: string = process.env.BASE_EMAIL as string;
 
   /**
-   * Fetches the complete contents 
+   * Fetches the complete contents
    * of a Google email using the given messageId and parses into
    * a FlightUpdateEmail object.
-   * @param messageId 
-   * @returns 
+   * @param messageId
+   * @returns
    */
   async getMessageData(messageId: string): Promise<void | FlightUpdateEmail> {
     const {
@@ -50,10 +84,17 @@ export class PlusAddressingEmailParsingService {
     // Recursive extraction
     function getHtmlParts(
       part: gmail_v1.Schema$MessagePart,
-      htmlParts: string[] = [],
+      htmlParts: { data: string; transferEncoding?: string }[] = [],
     ) {
       if (part.mimeType === 'text/html' && part.body?.data) {
-        htmlParts.push(part.body.data);
+        const transferEncoding = part.headers
+          ?.find(
+            (header) =>
+              header.name?.toLowerCase() === 'content-transfer-encoding',
+          )
+          ?.value?.trim()
+          .toLowerCase();
+        htmlParts.push({ data: part.body.data, transferEncoding });
       }
 
       for (const child of part.parts ?? []) {
@@ -64,13 +105,20 @@ export class PlusAddressingEmailParsingService {
     }
 
     const htmlBody = getHtmlParts(payload)
-      .map((encoded) => Buffer.from(encoded, 'base64url').toString('utf8'))
+      .map(({ data, transferEncoding }) => {
+        const decoded = Buffer.from(data, 'base64url');
+        return (
+          transferEncoding === 'quoted-printable'
+            ? decodeQuotedPrintable(decoded)
+            : decoded
+        ).toString('utf8');
+      })
       .join('');
 
-    return FlightUpdateEmailSchema.parse(this.parseFlightUpdateEmail(cheerio.load(htmlBody)));
+    return FlightUpdateEmailSchema.parse(
+      this.parseFlightUpdateEmail(cheerio.load(htmlBody)),
+    );
   }
-
-  
 
   parseFlightUpdateEmail(
     $: cheerio.CheerioAPI,
@@ -85,10 +133,11 @@ export class PlusAddressingEmailParsingService {
       .first()
       .text()
       .trim();
-    const priceLastUpdatedDateTime = this.parseWithFormat(
+    const priceLastUpdatedDate = this.parseWithFormat(
       pricesUpdatedText,
       `'${localeConfig.pricesUpdated}' DDD '${localeConfig.at}' HH:mm 'GMT'`,
-    ).toISO();
+    );
+    const priceLastUpdatedDateTime = priceLastUpdatedDate.toISO();
     // TODO:
 
     const titleEl = $('div[style*="font-weight:700"]').first();
@@ -105,33 +154,44 @@ export class PlusAddressingEmailParsingService {
       .text()
       .split(/[–-]/)
       .map((s) => s.trim());
-    const departureDate = this.parseWithFormat(
+    const departureDate = this.parseTravelDate(
       departureFormatted,
-      `ccc, LLL d`,
+      priceLastUpdatedDate,
     ).toISODate();
     const returnDate = returnFormatted
-      ? this.parseWithFormat(returnFormatted, `ccc, LLL d`).toISODate()
+      ? this.parseTravelDate(returnFormatted, priceLastUpdatedDate).toISODate()
       : undefined;
 
     const passengers = Number(
       /(\d+)\s+adults?/i.exec(summaryDivs.eq(2).text())?.[1] ?? 1,
     );
 
-    const newPrice = parseCurrency(
-      this.normalizeSpaces(
-        summaryRow.find('span[style*="font-weight:700"]').first().text(),
-      ),
-    );
-    const oldPriceText = this.normalizeSpaces(
-      summaryRow.find('[style*="line-through"]').first().text(),
-    );
-    const oldPrice = oldPriceText ? parseCurrency(oldPriceText) : undefined;
-
     // First flight row in the table
     const logoEl = $('img[src*="airline_logos"]').first();
 
     const flightRow = logoEl.closest('tr');
     const details = flightRow.find('td').eq(2);
+    const newPriceText =
+      flightRow
+        .find('td.price-change-wrapper span[style*="font-weight:700"]')
+        .first()
+        .text() ||
+      summaryRow.find('span[style*="font-weight:700"]').first().text();
+    const newPrice = parseCurrency(this.normalizeSpaces(newPriceText));
+    const currencyCode =
+      newPrice.currency || (newPrice.symbol === '€' ? 'EUR' : undefined);
+    if (!currencyCode) {
+      throw new Error(`Could not determine currency for price ${newPriceText}`);
+    }
+
+    const oldPriceText =
+      this.normalizeSpaces(
+        flightRow.find('[style*="line-through"]').first().text(),
+      ) ||
+      this.normalizeSpaces(
+        summaryRow.find('[style*="line-through"]').first().text(),
+      );
+    const oldPrice = oldPriceText ? parseCurrency(oldPriceText) : undefined;
 
     const [departureTime, arrivalTime] = details
       .find('div')
@@ -162,7 +222,7 @@ export class PlusAddressingEmailParsingService {
       departureDate,
       returnDate,
       passengers,
-      currencyCode: newPrice.currency,
+      currencyCode,
       newPrice: newPrice.value,
       oldPrice: oldPrice?.value,
       flightOperator,
@@ -189,5 +249,32 @@ export class PlusAddressingEmailParsingService {
     }
 
     return parsed;
+  }
+
+  private parseTravelDate(text: string, referenceDate: DateTime): DateTime {
+    const normalizedText = this.normalizeSpaces(text);
+
+    for (const year of [referenceDate.year, referenceDate.year + 1]) {
+      const parsed = DateTime.fromFormat(
+        `${normalizedText} ${year}`,
+        'ccc, LLL d yyyy',
+        {
+          locale: localeConfig.locale,
+          zone: 'UTC',
+        },
+      );
+
+      if (
+        parsed.isValid &&
+        parsed.startOf('day').toMillis() >=
+          referenceDate.startOf('day').toMillis()
+      ) {
+        return parsed;
+      }
+    }
+
+    throw new Error(
+      `Could not parse upcoming travel date ${text} relative to ${referenceDate.toISODate()}`,
+    );
   }
 }
