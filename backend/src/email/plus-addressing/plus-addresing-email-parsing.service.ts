@@ -144,7 +144,10 @@ export class PlusAddressingEmailParsingService {
     const priceLastUpdatedDateTime = priceLastUpdatedDate.toISO();
     // TODO:
 
-    const titleEl = $('div[style*="font-weight:700"]').first();
+    const destinationEl = $('div.origin-destination-wrapper').first();
+    const titleEl = destinationEl.length
+      ? destinationEl
+      : $('div[style*="font-weight:700"]').first();
     const summaryRow = titleEl.closest('tr');
     const summaryDivs = titleEl.parent().children('div');
 
@@ -153,11 +156,18 @@ export class PlusAddressingEmailParsingService {
       .split(new RegExp(`\\s+${localeConfig.to}\\s+`, 'i'))
       .map((s) => s.trim());
 
-    const [departureFormatted, returnFormatted] = summaryDivs
-      .eq(1)
-      .text()
+    const datesText =
+      summaryRow.find('.simple-dates-wrapper').first().text() ||
+      summaryDivs.eq(1).text();
+    const [departureFormatted, returnFormatted] = datesText
       .split(/[–-]/)
       .map((s) => s.trim());
+    if (!departureFormatted) {
+      throw new Error(
+        'Could not find departure date in Google Flights summary.',
+      );
+    }
+
     const departureDate = this.parseTravelDate(
       departureFormatted,
       priceLastUpdatedDate,
@@ -166,9 +176,10 @@ export class PlusAddressingEmailParsingService {
       ? this.parseTravelDate(returnFormatted, priceLastUpdatedDate).toISODate()
       : undefined;
 
-    const passengers = Number(
-      /(\d+)\s+adults?/i.exec(summaryDivs.eq(2).text())?.[1] ?? 1,
-    );
+    const passengerText =
+      summaryRow.find('.filters-wrapper').first().text() ||
+      summaryDivs.eq(2).text();
+    const passengers = Number(/(\d+)\s+adults?/i.exec(passengerText)?.[1] ?? 1);
 
     // First flight row in the table
     const logoEl = $('img[src*="airline_logos"]').first();
