@@ -5,7 +5,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 const _kForwardingEmail = 'forwarding_email_address';
 
 class SourceEmailProvider extends ChangeNotifier {
-  SourceEmailProvider({AddEmailSourceAPI? api}): _api = api ?? AddEmailSourceAPI() {
+  SourceEmailProvider({AddEmailSourceAPI? api})
+    : _api = api ?? AddEmailSourceAPI() {
     _loading = true;
     _init();
   }
@@ -16,7 +17,7 @@ class SourceEmailProvider extends ChangeNotifier {
     String? emailAddress,
     bool loading = false,
     bool error = false,
-  }): _api = null {
+  }) : _api = null {
     _emailAddress = emailAddress;
     _loading = loading;
     _error = error;
@@ -41,6 +42,47 @@ class SourceEmailProvider extends ChangeNotifier {
     if (plusIndex == -1) return null;
 
     return local.substring(plusIndex + 1);
+  }
+
+  Future<void> setForwardingAliasId(String aliasId) async {
+    if (!kDebugMode) {
+      throw UnsupportedError(
+        'Forwarding alias overrides are only available in debug builds.',
+      );
+    }
+
+    final normalizedAliasId = aliasId.trim();
+    if (!RegExp(r'^[a-z0-9]+$').hasMatch(normalizedAliasId)) {
+      throw FormatException(
+        'Alias ID must contain only lowercase letters and digits.',
+      );
+    }
+
+    final email = _emailAddress;
+    if (email == null) {
+      throw StateError('The forwarding address has not loaded yet.');
+    }
+
+    final atIndex = email.lastIndexOf('@');
+    if (atIndex <= 0 || atIndex == email.length - 1) {
+      throw StateError('The current forwarding address is not a plus address.');
+    }
+
+    final localPart = email.substring(0, atIndex);
+    final plusIndex = localPart.lastIndexOf('+');
+    if (plusIndex <= 0 || plusIndex == localPart.length - 1) {
+      throw StateError('The current forwarding address is not a plus address.');
+    }
+
+    final updatedEmail =
+        '${localPart.substring(0, plusIndex)}+$normalizedAliasId'
+        '${email.substring(atIndex)}';
+    if (updatedEmail == email) return;
+
+    final sharedPrefs = await SharedPreferences.getInstance();
+    await sharedPrefs.setString(_kForwardingEmail, updatedEmail);
+    _emailAddress = updatedEmail;
+    notifyListeners();
   }
 
   Future<void> _init() async {
@@ -79,5 +121,4 @@ class SourceEmailProvider extends ChangeNotifier {
     _loading = false;
     notifyListeners();
   }
-
-  }
+}

@@ -1,9 +1,12 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:provider/provider.dart';
 
 import '../../models/currency.dart';
 import '../../providers/flight_provider.dart';
+import '../../providers/source_email_provider.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/section_label.dart';
 
@@ -82,6 +85,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           ),
 
+          if (kDebugMode) ...[
+            const SectionLabel('Developer'),
+            const _SettingsGroup(child: _DebugAliasSetting()),
+          ],
+
           const SectionLabel('About'),
           _SettingsGroup(
             child: Column(
@@ -115,6 +123,105 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
               ],
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DebugAliasSetting extends StatefulWidget {
+  const _DebugAliasSetting();
+
+  @override
+  State<_DebugAliasSetting> createState() => _DebugAliasSettingState();
+}
+
+class _DebugAliasSettingState extends State<_DebugAliasSetting> {
+  final _aliasController = TextEditingController();
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _aliasController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _applyAlias() async {
+    setState(() => _saving = true);
+    try {
+      await context.read<SourceEmailProvider>().setForwardingAliasId(
+        _aliasController.text,
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Alias updated; refreshing flights.')),
+        );
+      }
+    } on FormatException catch (error) {
+      _showError(error.message);
+    } on StateError catch (error) {
+      _showError(error.message);
+    } on PlatformException catch (error) {
+      _showError('Could not save alias: ${error.message ?? error.code}');
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  void _showError(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final sourceEmail = context.watch<SourceEmailProvider>();
+    final canApply =
+        sourceEmail.emailAddress != null && !sourceEmail.loading && !_saving;
+
+    return Padding(
+      padding: const EdgeInsets.all(AppSpacing.lg),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Forwarding alias override',
+            style: Theme.of(context).textTheme.titleSmall,
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            'Use an existing alias for this app instance. The forwarding '
+            'address will be updated and its flights loaded.',
+            style: Theme.of(
+              context,
+            ).textTheme.bodySmall?.copyWith(color: AppColors.textSecondary),
+          ),
+          const SizedBox(height: AppSpacing.md),
+          TextField(
+            controller: _aliasController,
+            enabled: canApply,
+            autocorrect: false,
+            decoration: InputDecoration(
+              labelText: 'Alias ID',
+              hintText: '2kvqrap0oz7',
+              helperText: sourceEmail.plusAddressingAliasId == null
+                  ? 'Load a forwarding address before setting an alias.'
+                  : 'Currently using ${sourceEmail.plusAddressingAliasId}',
+            ),
+          ),
+          const SizedBox(height: AppSpacing.md),
+          FilledButton(
+            onPressed: canApply ? _applyAlias : null,
+            child: _saving
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Text('Use alias'),
           ),
         ],
       ),
