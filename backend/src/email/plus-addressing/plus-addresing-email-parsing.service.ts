@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { FlightPriceUpdate } from './entities/flight-price-update.entity.ts';
 import { Repository } from 'typeorm';
@@ -53,6 +53,8 @@ function decodeQuotedPrintable(input: Buffer): Buffer {
 
 @Injectable()
 export class PlusAddressingEmailParsingService {
+  private readonly logger = new Logger(PlusAddressingEmailParsingService.name);
+
   constructor(
     private readonly gmailClient: GmailClientService,
     @InjectRepository(FlightPriceUpdate)
@@ -115,28 +117,30 @@ export class PlusAddressingEmailParsingService {
       })
       .join('');
 
+    const $ = cheerio.load(htmlBody);
+    if (!this.findPricesUpdatedText($) && internalDate) {
+      this.logger.warn(
+        `Message ${messageId} has no "Prices updated" timestamp; using Gmail's received time.`,
+      );
+    }
+
     return FlightUpdateEmailSchema.parse(
-      this.parseFlightUpdateEmail(cheerio.load(htmlBody)),
+      this.parseFlightUpdateEmail($, internalDate),
     );
   }
 
   parseFlightUpdateEmail(
     $: cheerio.CheerioAPI,
+    internalDate?: string | null,
   ): z.infer<typeof FlightUpdateEmailSchema> {
     // "Prices updated October 22, 2026 at 05:44 GMT" -> reference for missing years
-    // The footer div sits right after the div wrapping the flights table
-    const pricesUpdatedText = $('table[bgcolor="#ffffff"]')
-      .first()
-      .parent()
-      .next('div')
-      .find(`div:contains("${localeConfig.pricesUpdated}"):not(:has(div))`)
-      .first()
-      .text()
-      .trim();
-    const priceLastUpdatedDate = this.parseWithFormat(
-      pricesUpdatedText,
-      `'${localeConfig.pricesUpdated}' DDD '${localeConfig.at}' HH:mm 'GMT'`,
-    );
+    const pricesUpdatedText = this.findPricesUpdatedText($);
+    const priceLastUpdatedDate = pricesUpdatedText
+      ? this.parseWithFormat(
+          pricesUpdatedText,
+          `'${localeConfig.pricesUpdated}' DDD '${localeConfig.at}' HH:mm 'GMT'`,
+        )
+      : this.parseInternalDate(internalDate);
     const priceLastUpdatedDateTime = priceLastUpdatedDate.toISO();
     // TODO:
 
@@ -249,6 +253,25 @@ export class PlusAddressingEmailParsingService {
     }
 
     return parsed;
+  }
+
+  private findPricesUpdatedText($: cheerio.CheerioAPI): string {
+    const bodyText = this.normalizeSpaces($('body').text());
+    return (
+      bodyText.match(/Prices updated\s+.+?\s+at\s+\d{1,2}:\d{2}\s+GMT/i)?.[0] ??
+      ''
+    );
+  }
+
+  private parseInternalDate(internalDate?: string | null): DateTime {
+    const timestamp = Number(internalDate);
+    if (!Number.isFinite(timestamp) || timestamp <= 0) {
+      throw new Error(
+        'Email has no parseable "Prices updated" timestamp or Gmail received time.',
+      );
+    }
+
+    return DateTime.fromMillis(timestamp, { zone: 'UTC' });
   }
 
   private parseTravelDate(text: string, referenceDate: DateTime): DateTime {
