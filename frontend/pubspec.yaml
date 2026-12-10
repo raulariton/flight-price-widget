@@ -2,7 +2,7 @@ name: flutter_flight_widget
 description: "Flight price tracker with home screen widgets for Android and iOS."
 publish_to: 'none'
 
-version: 1.0.0+2
+version: 1.0.0-dev.0+3
 
 environment:
   sdk: ^3.12.2
@@ -18,11 +18,13 @@ dependencies:
   # State management
   provider: ^6.1.2
   # Date formatting for departure dates and last-updated timestamps
-  intl: ^0.19.0
+  intl: ^0.18.0
   package_info_plus: ^10.2.2
   widgetbook: ^3.25.0
   flutter_dotenv: ^6.0.1
   http: ^1.6.0
+  currency_converter_pro: 0.1.0
+  google_fonts: ^8.2.1
 
 dev_dependencies:
   flutter_test:
