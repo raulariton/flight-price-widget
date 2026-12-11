@@ -84,11 +84,22 @@ export class PlusAddressingEmailParsingService {
     }
 
     // Recursive extraction
-    function getHtmlParts(
+    const getHtmlParts = async (
       part: gmail_v1.Schema$MessagePart,
       htmlParts: { data: string; transferEncoding?: string }[] = [],
-    ) {
-      if (part.mimeType === 'text/html' && part.body?.data) {
+    ): Promise<{ data: string; transferEncoding?: string }[]> => {
+      if (part.mimeType === 'text/html') {
+        let data = part.body?.data;
+        if (!data && part.body?.attachmentId) {
+          const attachment =
+            await this.gmailClient.gmail.users.messages.attachments.get({
+              userId: this.baseEmail,
+              messageId,
+              id: part.body.attachmentId,
+            });
+          data = attachment.data.data;
+        }
+
         const transferEncoding = part.headers
           ?.find(
             (header) =>
@@ -96,17 +107,24 @@ export class PlusAddressingEmailParsingService {
           )
           ?.value?.trim()
           .toLowerCase();
-        htmlParts.push({ data: part.body.data, transferEncoding });
+        if (data) {
+          htmlParts.push({ data, transferEncoding });
+        }
       }
 
       for (const child of part.parts ?? []) {
-        getHtmlParts(child, htmlParts);
+        await getHtmlParts(child, htmlParts);
       }
 
       return htmlParts;
+    };
+
+    const htmlParts = await getHtmlParts(payload);
+    if (htmlParts.length === 0) {
+      throw new Error(`Message ${messageId} contains no readable HTML part.`);
     }
 
-    const htmlBody = getHtmlParts(payload)
+    const htmlBody = htmlParts
       .map(({ data, transferEncoding }) => {
         const decoded = Buffer.from(data, 'base64url');
         return (
