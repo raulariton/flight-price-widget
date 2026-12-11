@@ -219,6 +219,8 @@ export class PlusAddressingEmailParsingService {
       .map(({ text }) => text)
       .join('\n');
 
+    let htmlParsingError: unknown;
+    let htmlParsingFailed = false;
     if (htmlBody) {
       const $ = cheerio.load(htmlBody);
       if (!this.findPricesUpdatedText($) && internalDate) {
@@ -227,9 +229,21 @@ export class PlusAddressingEmailParsingService {
         );
       }
 
-      return FlightUpdateEmailSchema.parse(
-        this.parseFlightUpdateEmail($, internalDate),
-      );
+      try {
+        return FlightUpdateEmailSchema.parse(
+          this.parseFlightUpdateEmail($, internalDate),
+        );
+      } catch (error) {
+        if (!plainTextBody.trim()) {
+          throw error;
+        }
+
+        htmlParsingError = error;
+        htmlParsingFailed = true;
+        this.logger.warn(
+          `Could not parse the HTML body of message ${messageId}; trying its plain-text body: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
     }
 
     if (plainTextBody.trim()) {
@@ -239,7 +253,21 @@ export class PlusAddressingEmailParsingService {
         );
       }
 
-      return this.parsePlainTextFlightUpdateEmail(plainTextBody, internalDate);
+      try {
+        return this.parsePlainTextFlightUpdateEmail(
+          plainTextBody,
+          internalDate,
+        );
+      } catch (error) {
+        if (htmlParsingFailed) {
+          throw new AggregateError(
+            [htmlParsingError, error],
+            `Could not parse the HTML or plain-text body of message ${messageId}.`,
+          );
+        }
+
+        throw error;
+      }
     }
 
     throw new Error(`Message ${messageId} has an empty readable text part.`);
@@ -389,7 +417,12 @@ export class PlusAddressingEmailParsingService {
         )
       : this.parseInternalDate(internalDate);
 
-    const routeIndex = lines.findIndex((line) => /\s+to\s+/i.test(line));
+    const routeIndex = lines.findIndex(
+      (line) =>
+        /\s+to\s+/i.test(line) &&
+        !/^(?:from|date|subject|to):\s*/i.test(line) &&
+        !/^fwd?:\s*/i.test(line),
+    );
     const [originCityFullLocalized, destinationCityFullLocalized] = (
       lines[routeIndex] ?? ''
     )
