@@ -88,7 +88,8 @@ export class PlusAddressingEmailParsingService {
       part: gmail_v1.Schema$MessagePart,
       htmlParts: { data: string; transferEncoding?: string }[] = [],
     ): Promise<{ data: string; transferEncoding?: string }[]> => {
-      if (part.mimeType === 'text/html') {
+      const mimeType = part.mimeType?.split(';', 1)[0].trim().toLowerCase();
+      if (mimeType === 'text/html') {
         let data = part.body?.data;
         if (!data && part.body?.attachmentId) {
           const attachment =
@@ -119,9 +120,35 @@ export class PlusAddressingEmailParsingService {
       return htmlParts;
     };
 
+    function describeMimeStructure(part: gmail_v1.Schema$MessagePart): {
+      mimeType: string | null;
+      bodyDataLength: number;
+      attachmentIdPresent: boolean;
+      bodySize: number | null;
+      childPartsCount: number;
+    }[] {
+      const details = [
+        {
+          mimeType: part.mimeType ?? null,
+          bodyDataLength: part.body?.data?.length ?? 0,
+          attachmentIdPresent: Boolean(part.body?.attachmentId),
+          bodySize: part.body?.size ?? null,
+          childPartsCount: part.parts?.length ?? 0,
+        },
+      ];
+
+      for (const child of part.parts ?? []) {
+        details.push(...describeMimeStructure(child));
+      }
+
+      return details;
+    }
+
     const htmlParts = await getHtmlParts(payload);
     if (htmlParts.length === 0) {
-      throw new Error(`Message ${messageId} contains no readable HTML part.`);
+      throw new Error(
+        `Message ${messageId} contains no readable HTML part. MIME structure: ${JSON.stringify(describeMimeStructure(payload))}`,
+      );
     }
 
     const htmlBody = htmlParts
