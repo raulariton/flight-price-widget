@@ -163,8 +163,18 @@ export class PlusAddressingEmailParsingService {
       .split(/[–-]/)
       .map((s) => s.trim());
     if (!departureFormatted) {
+      const diagnostics = {
+        receivedDate: priceLastUpdatedDate.toISODate(),
+        bodyTextLength: this.normalizeSpaces($('body').text()).length,
+        destinationWrappers: $('div.origin-destination-wrapper').length,
+        dateWrappers: $('.simple-dates-wrapper').length,
+        dateWrappersInSummary: summaryRow.find('.simple-dates-wrapper').length,
+        marketRows: $('tr.travelReengagementTemplatesFlightsBaseMarket').length,
+        legacyTitleCandidates: $('div[style*="font-weight:700"]').length,
+        airlineLogoImages: $('img[src*="airline_logos"]').length,
+      };
       throw new Error(
-        'Could not find departure date in Google Flights summary.',
+        `Could not find departure date in Google Flights summary: ${JSON.stringify(diagnostics)}`,
       );
     }
 
