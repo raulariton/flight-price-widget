@@ -20,6 +20,15 @@ const localeConfig = {
   pricesUpdated: 'Prices updated',
 };
 
+const GOOGLE_FLIGHTS_LOGO_URL =
+  'https://www.gstatic.com/travel-booking/2x/google_flights_logo_28dp.png';
+
+type EncodedTextPart = {
+  mimeType: 'text/html' | 'text/plain';
+  data: string;
+  transferEncoding?: string;
+};
+
 function decodeQuotedPrintable(input: Buffer): Buffer {
   const output: number[] = [];
 
@@ -84,12 +93,12 @@ export class PlusAddressingEmailParsingService {
     }
 
     // Recursive extraction
-    const getHtmlParts = async (
+    const getTextParts = async (
       part: gmail_v1.Schema$MessagePart,
-      htmlParts: { data: string; transferEncoding?: string }[] = [],
-    ): Promise<{ data: string; transferEncoding?: string }[]> => {
+      textParts: EncodedTextPart[] = [],
+    ): Promise<EncodedTextPart[]> => {
       const mimeType = part.mimeType?.split(';', 1)[0].trim().toLowerCase();
-      if (mimeType === 'text/html') {
+      if (mimeType === 'text/html' || mimeType === 'text/plain') {
         let data = part.body?.data;
         if (!data && part.body?.attachmentId) {
           const attachment =
@@ -109,15 +118,15 @@ export class PlusAddressingEmailParsingService {
           ?.value?.trim()
           .toLowerCase();
         if (data) {
-          htmlParts.push({ data, transferEncoding });
+          textParts.push({ mimeType, data, transferEncoding });
         }
       }
 
       for (const child of part.parts ?? []) {
-        await getHtmlParts(child, htmlParts);
+        await getTextParts(child, textParts);
       }
 
-      return htmlParts;
+      return textParts;
     };
 
     function describeMimeStructure(part: gmail_v1.Schema$MessagePart): {
@@ -144,34 +153,56 @@ export class PlusAddressingEmailParsingService {
       return details;
     }
 
-    const htmlParts = await getHtmlParts(payload);
-    if (htmlParts.length === 0) {
+    const textParts = await getTextParts(payload);
+    if (textParts.length === 0) {
       throw new Error(
-        `Message ${messageId} contains no readable HTML part. MIME structure: ${JSON.stringify(describeMimeStructure(payload))}`,
+        `Message ${messageId} contains no readable text part. MIME structure: ${JSON.stringify(describeMimeStructure(payload))}`,
       );
     }
 
-    const htmlBody = htmlParts
-      .map(({ data, transferEncoding }) => {
+    const decodedParts = textParts.map(
+      ({ mimeType, data, transferEncoding }) => {
         const decoded = Buffer.from(data, 'base64url');
-        return (
+        const content =
           transferEncoding === 'quoted-printable'
             ? decodeQuotedPrintable(decoded)
-            : decoded
-        ).toString('utf8');
-      })
+            : decoded;
+        return { mimeType, text: content.toString('utf8') };
+      },
+    );
+    const htmlBody = decodedParts
+      .filter(({ mimeType }) => mimeType === 'text/html')
+      .map(({ text }) => text)
       .join('');
+    const plainTextBody = decodedParts
+      .filter(({ mimeType }) => mimeType === 'text/plain')
+      .map(({ text }) => text)
+      .join('\n');
 
-    const $ = cheerio.load(htmlBody);
-    if (!this.findPricesUpdatedText($) && internalDate) {
-      this.logger.warn(
-        `Message ${messageId} has no "Prices updated" timestamp; using Gmail's received time.`,
+    if (htmlBody) {
+      const $ = cheerio.load(htmlBody);
+      if (!this.findPricesUpdatedText($) && internalDate) {
+        this.logger.warn(
+          `Message ${messageId} has no "Prices updated" timestamp; using Gmail's received time.`,
+        );
+      }
+
+      return FlightUpdateEmailSchema.parse(
+        this.parseFlightUpdateEmail($, internalDate),
       );
     }
 
-    return FlightUpdateEmailSchema.parse(
-      this.parseFlightUpdateEmail($, internalDate),
-    );
+    if (plainTextBody.trim()) {
+      if (!this.findPricesUpdatedTextInText(plainTextBody) && internalDate) {
+        this.logger.warn(
+          `Message ${messageId} has no "Prices updated" timestamp; using Gmail's received time.`,
+        );
+      }
+
+      return this.parsePlainTextFlightUpdateEmail(plainTextBody, internalDate);
+    }
+
+    throw new Error(`Message ${messageId} has an empty readable text part.`);
   }
 
   parseFlightUpdateEmail(
@@ -301,6 +332,139 @@ export class PlusAddressingEmailParsingService {
     });
   }
 
+  private parsePlainTextFlightUpdateEmail(
+    text: string,
+    internalDate?: string | null,
+  ): z.infer<typeof FlightUpdateEmailSchema> {
+    const lines = text
+      .replace(/\r\n?/g, '\n')
+      .split('\n')
+      .map((line) => this.normalizeSpaces(line))
+      .filter(Boolean);
+    const pricesUpdatedText = this.findPricesUpdatedTextInText(text);
+    const priceLastUpdatedDate = pricesUpdatedText
+      ? this.parseWithFormat(
+          pricesUpdatedText,
+          `'${localeConfig.pricesUpdated}' DDD '${localeConfig.at}' HH:mm 'GMT'`,
+        )
+      : this.parseInternalDate(internalDate);
+
+    const routeIndex = lines.findIndex((line) => /\s+to\s+/i.test(line));
+    const [originCityFullLocalized, destinationCityFullLocalized] = (
+      lines[routeIndex] ?? ''
+    )
+      .split(/\s+to\s+/i)
+      .map((value) => value.trim());
+    if (
+      routeIndex < 0 ||
+      !originCityFullLocalized ||
+      !destinationCityFullLocalized
+    ) {
+      throw new Error('Could not find route in plain-text flight email.');
+    }
+
+    const travelDatePattern =
+      /^((?:Mon|Tue|Wed|Thu|Fri|Sat|Sun),\s+[A-Za-z]{3}\s+\d{1,2})(?:\s*[–—-]\s*((?:Mon|Tue|Wed|Thu|Fri|Sat|Sun),\s+[A-Za-z]{3}\s+\d{1,2}))?$/i;
+    const travelDateLine = lines
+      .slice(routeIndex + 1)
+      .find((line) => travelDatePattern.test(line));
+    const travelDates = travelDateLine?.match(travelDatePattern);
+    if (!travelDates) {
+      throw new Error(
+        'Could not find travel dates in plain-text flight email.',
+      );
+    }
+
+    const departureDate = this.parseTravelDate(
+      travelDates[1],
+      priceLastUpdatedDate,
+    ).toISODate();
+    const returnDate = travelDates[2]
+      ? this.parseTravelDate(travelDates[2], priceLastUpdatedDate).toISODate()
+      : undefined;
+    const passengerLine = lines
+      .slice(routeIndex + 1)
+      .find((line) => /(\d+)\s+adults?/i.test(line));
+    const passengers = Number(
+      /(\d+)\s+adults?/i.exec(passengerLine ?? '')?.[1] ?? 1,
+    );
+
+    const trackedFlightIndex = lines.findIndex((line) =>
+      /^Your tracked flight$/i.test(line),
+    );
+    if (trackedFlightIndex < 0) {
+      throw new Error('Could not find tracked flight in plain-text email.');
+    }
+
+    const trackedFlightLines = lines.slice(trackedFlightIndex + 1);
+    const timesLine = trackedFlightLines.find((line) =>
+      /^\d{1,2}:\d{2}\s*[AP]M\s*[–—-]\s*\d{1,2}:\d{2}\s*[AP]M$/i.test(line),
+    );
+    const times = timesLine?.match(
+      /^(\d{1,2}:\d{2}\s*[AP]M)\s*[–—-]\s*(\d{1,2}:\d{2}\s*[AP]M)$/i,
+    );
+    if (!times) {
+      throw new Error('Could not find flight times in plain-text email.');
+    }
+
+    const detailsLine = trackedFlightLines.find((line) =>
+      /[A-Z]{3}\s*[–—-]\s*[A-Z]{3}/.test(line),
+    );
+    const route = detailsLine?.match(/([A-Z]{3})\s*[–—-]\s*([A-Z]{3})/);
+    const flightOperator = detailsLine
+      ?.split(/[·•]/)
+      .map((part) => part.trim())
+      .filter(Boolean)[0];
+    if (!route || !flightOperator) {
+      throw new Error(
+        'Could not find airline and airport codes in plain-text email.',
+      );
+    }
+
+    const priceLine = trackedFlightLines.find((line) =>
+      /[€$£¥₹]\s*\d/.test(line),
+    );
+    const priceTexts = priceLine?.match(/[€$£¥₹]\s*\d[\d,.]*/g) ?? [];
+    if (priceTexts.length === 0) {
+      throw new Error('Could not find flight price in plain-text email.');
+    }
+
+    const newPrice = parseCurrency(priceTexts[0]);
+    const oldPrice = priceTexts[1] ? parseCurrency(priceTexts[1]) : undefined;
+    const currencyCode =
+      newPrice.currency || (newPrice.symbol === '€' ? 'EUR' : undefined);
+    if (!currencyCode) {
+      throw new Error(
+        `Could not determine currency for price ${priceTexts[0]}`,
+      );
+    }
+
+    const parseTime = (time: string) =>
+      this.parseWithFormat(time, 'h:mm a').toISOTime({
+        includeOffset: false,
+        suppressMilliseconds: true,
+      });
+
+    return FlightUpdateEmailSchema.parse({
+      originCityFullLocalized,
+      originCityIataCode: route[1],
+      destinationCityFullLocalized,
+      destinationCityIataCode: route[2],
+      departureTime: parseTime(times[1]),
+      arrivalTime: parseTime(times[2]),
+      departureDate,
+      returnDate,
+      passengers,
+      currencyCode,
+      newPrice: newPrice.value,
+      oldPrice: oldPrice?.value,
+      flightOperator,
+      // Plain-text email parts don't include carrier logo URLs.
+      flightOperatorLogoImageUrl: GOOGLE_FLIGHTS_LOGO_URL,
+      priceLastUpdatedDateTime: priceLastUpdatedDate.toISO(),
+    });
+  }
+
   /**
    * Removes invisible unicode spaces from strings
    */
@@ -322,7 +486,11 @@ export class PlusAddressingEmailParsingService {
   }
 
   private findPricesUpdatedText($: cheerio.CheerioAPI): string {
-    const bodyText = this.normalizeSpaces($('body').text());
+    return this.findPricesUpdatedTextInText($('body').text());
+  }
+
+  private findPricesUpdatedTextInText(text: string): string {
+    const bodyText = this.normalizeSpaces(text);
     return (
       bodyText.match(/Prices updated\s+.+?\s+at\s+\d{1,2}:\d{2}\s+GMT/i)?.[0] ??
       ''
