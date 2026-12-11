@@ -364,11 +364,10 @@ export class PlusAddressingEmailParsingService {
     }
 
     const travelDatePattern =
-      /^((?:Mon|Tue|Wed|Thu|Fri|Sat|Sun),\s+[A-Za-z]{3}\s+\d{1,2})(?:\s*[–—-]\s*((?:Mon|Tue|Wed|Thu|Fri|Sat|Sun),\s+[A-Za-z]{3}\s+\d{1,2}))?$/i;
-    const travelDateLine = lines
-      .slice(routeIndex + 1)
-      .find((line) => travelDatePattern.test(line));
-    const travelDates = travelDateLine?.match(travelDatePattern);
+      /((?:Mon|Tue|Wed|Thu|Fri|Sat|Sun),\s+[A-Za-z]{3}\s+\d{1,2})(?:\s*[\u2013\u2014-]\s*((?:Mon|Tue|Wed|Thu|Fri|Sat|Sun),\s+[A-Za-z]{3}\s+\d{1,2}))?/i;
+    const travelDates = this.normalizeSpaces(
+      lines.slice(routeIndex + 1).join(' '),
+    ).match(travelDatePattern);
     if (!travelDates) {
       throw new Error(
         'Could not find travel dates in plain-text flight email.',
