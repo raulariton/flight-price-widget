@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { FlightPriceUpdate } from './entities/flight-price-update.entity.ts';
@@ -27,6 +28,7 @@ type EncodedTextPart = {
   mimeType: 'text/html' | 'text/plain';
   data: string;
   transferEncoding?: string;
+  bodySize?: number | null;
 };
 
 function decodeQuotedPrintable(input: Buffer): Buffer {
@@ -118,7 +120,12 @@ export class PlusAddressingEmailParsingService {
           ?.value?.trim()
           .toLowerCase();
         if (data) {
-          textParts.push({ mimeType, data, transferEncoding });
+          textParts.push({
+            mimeType,
+            data,
+            transferEncoding,
+            bodySize: part.body?.size,
+          });
         }
       }
 
@@ -161,15 +168,48 @@ export class PlusAddressingEmailParsingService {
     }
 
     const decodedParts = textParts.map(
-      ({ mimeType, data, transferEncoding }) => {
+      ({ mimeType, data, transferEncoding, bodySize }) => {
         const decoded = Buffer.from(data, 'base64url');
         const content =
           transferEncoding === 'quoted-printable'
             ? decodeQuotedPrintable(decoded)
             : decoded;
-        return { mimeType, text: content.toString('utf8') };
+        return {
+          mimeType,
+          transferEncoding,
+          encodedDataLength: data.length,
+          decodedByteLength: content.length,
+          gmailReportedSize: bodySize,
+          text: content.toString('utf8'),
+        };
       },
     );
+    if (process.env.EMAIL_BODY_DEBUG_MESSAGE_ID === messageId) {
+      this.logger.warn(
+        `[EMAIL_BODY_DEBUG] ${JSON.stringify({
+          messageId,
+          internalDate,
+          parts: decodedParts.map(
+            ({
+              mimeType,
+              transferEncoding,
+              encodedDataLength,
+              decodedByteLength,
+              gmailReportedSize,
+              text,
+            }) => ({
+              mimeType,
+              transferEncoding,
+              encodedDataLength,
+              decodedByteLength,
+              gmailReportedSize,
+              text,
+            }),
+          ),
+        })}`,
+      );
+    }
+
     const htmlBody = decodedParts
       .filter(({ mimeType }) => mimeType === 'text/html')
       .map(({ text }) => text)
@@ -363,14 +403,32 @@ export class PlusAddressingEmailParsingService {
       throw new Error('Could not find route in plain-text flight email.');
     }
 
-    const travelDatePattern =
-      /((?:Mon|Tue|Wed|Thu|Fri|Sat|Sun),\s+[A-Za-z]{3}\s+\d{1,2})(?:\s*[\u2013\u2014-]\s*((?:Mon|Tue|Wed|Thu|Fri|Sat|Sun),\s+[A-Za-z]{3}\s+\d{1,2}))?/i;
-    const travelDates = this.normalizeSpaces(
+    const weekday = '(?:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun),?\\s+)?';
+    const month =
+      '(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)';
+    const monthDay = `${weekday}${month}\\.?\\s+\\d{1,2}`;
+    const travelDatePattern = new RegExp(
+      `(${monthDay})(?:\\s*[\\u2013\\u2014-]\\s*(${monthDay}))?`,
+      'i',
+    );
+    const textAfterRoute = this.normalizeSpaces(
       lines.slice(routeIndex + 1).join(' '),
-    ).match(travelDatePattern);
+    );
+    const travelDates = textAfterRoute.match(travelDatePattern);
     if (!travelDates) {
+      const monthDayCandidates =
+        textAfterRoute.match(new RegExp(`${month}\\.?\\s+\\d{1,2}`, 'gi')) ??
+        [];
+      const diagnostic = {
+        plainTextBytes: Buffer.byteLength(text, 'utf8'),
+        plainTextSha256: createHash('sha256')
+          .update(text, 'utf8')
+          .digest('hex'),
+        textAfterRouteBytes: Buffer.byteLength(textAfterRoute, 'utf8'),
+        monthDayCandidates,
+      };
       throw new Error(
-        'Could not find travel dates in plain-text flight email.',
+        `Could not find travel dates in plain-text flight email. Diagnostics: ${JSON.stringify(diagnostic)}`,
       );
     }
 
@@ -509,23 +567,28 @@ export class PlusAddressingEmailParsingService {
 
   private parseTravelDate(text: string, referenceDate: DateTime): DateTime {
     const normalizedText = this.normalizeSpaces(text);
+    const formats = normalizedText.includes(',')
+      ? ['ccc, LLL d yyyy', 'ccc, LLLL d yyyy']
+      : ['LLL d yyyy', 'LLLL d yyyy'];
 
     for (const year of [referenceDate.year, referenceDate.year + 1]) {
-      const parsed = DateTime.fromFormat(
-        `${normalizedText} ${year}`,
-        'ccc, LLL d yyyy',
-        {
-          locale: localeConfig.locale,
-          zone: 'UTC',
-        },
-      );
+      for (const format of formats) {
+        const parsed = DateTime.fromFormat(
+          `${normalizedText} ${year}`,
+          format,
+          {
+            locale: localeConfig.locale,
+            zone: 'UTC',
+          },
+        );
 
-      if (
-        parsed.isValid &&
-        parsed.startOf('day').toMillis() >=
-          referenceDate.startOf('day').toMillis()
-      ) {
-        return parsed;
+        if (
+          parsed.isValid &&
+          parsed.startOf('day').toMillis() >=
+            referenceDate.startOf('day').toMillis()
+        ) {
+          return parsed;
+        }
       }
     }
 
